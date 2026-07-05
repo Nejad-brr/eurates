@@ -1,0 +1,177 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[margin=2.6cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{microtype}
+\usepackage[hidelinks]{hyperref}
+\usepackage{parskip}
+
+\newcommand{\E}{\mathbb{E}}
+\newcommand{\Qa}{\mathbb{Q}^{A}}
+\newcommand{\Qp}{\mathbb{Q}^{T_p}}
+\newcommand{\dd}{\,\mathrm{d}}
+
+\title{\textbf{eurates}: a pedagogical EUR rates pricing library\\
+\large From multi-curve bootstrapping to the pricing of a CMS 30Y--2Y steepener}
+\author{Rayan Alinejad}
+\date{July 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+This note documents \texttt{eurates}, an open-source EUR rates pricing library built from scratch in NumPy/SciPy. The end deliverable is the pricing, from first principles, of a capped CMS 30Y--2Y steepener: multi-curve bootstrapping (ESTR discounting, Euribor~6M projection), shifted-SABR swaption smile calibration, CMS convexity adjustments by static swaption replication, and spread-option pricing under a Gaussian copula with implied correlation. A risk engine (key-rate DV01 by quote bumping, vega buckets on the cube) and a sovereign relative-value toolkit (Nelson--Siegel--Svensson, PCA-neutral butterflies, carry \& roll-down) complete the library. Every module is validated against closed-form limits; all calibration instruments reprice to within $0.01$\,bp. All market data shipped with the repository is synthetic and documented as such.
+\end{abstract}
+
+\section{Introduction and scope}
+
+The library is organised as a dependency chain that mirrors the economics: curves price \emph{time}, the volatility cube prices \emph{uncertainty} on a single rate, and the CMS layer prices \emph{measure mismatches} and \emph{dependence} between rates. Each layer is only as good as the one below it, which dictates the acceptance rule used throughout: a milestone is complete only when its outputs reprice the inputs of its calibration set to numerical tolerance, and when it reproduces known closed-form limits.
+
+Design choices favour readability over generality: pure NumPy/SciPy, no code generation, explicit conventions. The library is not a competitor to QuantLib or \texttt{rateslib}; it is a demonstration that the author can build and defend each pricing block.
+
+\section{Conventions and curve construction}
+
+\subsection{Time and dates}
+Accrual time is leg-specific (ACT/360 for ESTR and Euribor legs, 30E/360 for EUR fixed legs); curve and expiry time is uniformly ACT/365F from the valuation date. Schedules are rolled backward from the unadjusted termination date with a short front stub, adjusted modified-following on the TARGET calendar; spot is $T{+}2$ TARGET days.
+
+\subsection{Multi-curve framework}
+Post benchmark reform, discounting and index projection are distinct objects. The ESTR curve $P^{d}(0,t)$ discounts all cash flows; the Euribor~6M curve is a pure projection (``pseudo-discount'') curve $P^{f}$ whose only role is to generate index forwards
+\begin{equation}
+F(t_1,t_2)\;=\;\frac{1}{\tau}\left(\frac{P^{f}(0,t_1)}{P^{f}(0,t_2)}-1\right).
+\end{equation}
+The ESTR OIS floating leg telescopes: with annual compounding periods, its PV is $P^{d}(0,t_{\text{start}})-P^{d}(0,t_{\text{end}})$, so the par OIS rate is that difference divided by the fixed-leg annuity. Vanilla IRS are priced with Euribor forwards and ESTR discounting; the 6M deposit anchors the short end of the projection curve with the index fixing itself.
+
+\subsection{Global least-squares bootstrap}
+Curves store $\ln P$ at node dates. Rather than a sequential bootstrap, all node values are solved simultaneously:
+\begin{equation}
+\min_{x}\;\sum_i \big(\mathrm{par}_i(\mathcal{C}(x)) - q_i\big)^2,
+\end{equation}
+with one node per calibration instrument (a square system driven to numerical zero). This choice is deliberate: (i)~with non-local interpolation the par rate of instrument $i$ depends on later nodes and a sequential bootstrap is simply wrong; (ii)~the solver Jacobian $\partial(\text{par})/\partial(\text{nodes})$ is the object reused by the risk engine; (iii)~overlapping instrument sets are handled naturally.
+
+\subsection{Interpolation}
+Interpolation acts on $\ln P(t)$. The default is piecewise-linear (equivalently, piecewise-constant instantaneous forwards): positivity and monotonicity of $P$ are automatic and the scheme is local. A monotone-cubic (PCHIP) alternative produces smooth forwards at the cost of locality --- the classic trade-off of \cite{haganwest}. Figure~\ref{fig:fwd} shows both forward curves calibrated on the same quotes: identical at the pillars, materially different in between, which is precisely the model risk embedded in an interpolation choice.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.92\textwidth]{figs/forwards_interpolation.png}
+\caption{ESTR instantaneous forwards under both interpolation schemes; same calibration, different forwards between pillars.}
+\label{fig:fwd}
+\end{figure}
+
+\section{The swaption market and the Bachelier model}
+
+Under the annuity numéraire $A(t)=\sum_i \tau_i P(t,T_i)$, the forward swap rate $S=\mathrm{PV}_{\text{float}}/A$ is a martingale and a payer swaption is worth $A(0)\,\E^{A}[(S_T-K)^+]$. The EUR market quotes \emph{normal} implied volatilities: with $\dd S=\sigma_N \dd W$,
+\begin{equation}
+\E^{A}[(S_T-K)^+] = (F-K)\Phi(d) + \sigma_N\sqrt{T}\,\varphi(d),\qquad d=\frac{F-K}{\sigma_N\sqrt{T}},
+\end{equation}
+and the ATM value collapses to $A\,\sigma_N\sqrt{T}/\sqrt{2\pi}$. The normal convention is not cosmetic: it admits negative rates and matches the empirically additive nature of daily rate moves, making $\sigma_N$ the stable quoting unit.
+
+\section{Shifted SABR and cube calibration}
+
+\subsection{Model}
+Applied to the shifted forward, under the annuity measure:
+\begin{equation}
+\dd(F+s) = \alpha (F+s)^{\beta}\dd W_1,\qquad \dd\alpha=\nu\,\alpha\,\dd W_2,\qquad \dd\langle W_1,W_2\rangle=\rho\,\dd t,
+\end{equation}
+with $s=3\%$ and $\beta$ fixed at $0.5$ ($\beta$ and $\rho$ are nearly collinear on a static smile; the market convention fixes $\beta$ and lets $\rho$ carry the skew). Normal implied vols follow Hagan's expansion \cite{hagan2002} (eq.~A.30a), implemented with a Taylor expansion of $\zeta/\hat{x}(\zeta)$ near the money. The known weaknesses are acknowledged where they matter: the formula is a small-time expansion, and its implied density can turn negative in the low-strike wing --- the reason the CMS replication mesh (\S\ref{sec:cms}) is explicitly truncated.
+
+\subsection{ATM-exact calibration}
+At $K=F$ the Hagan formula is a \emph{cubic} in $\alpha$. For every candidate $(\rho,\nu)$ the calibrator therefore implies $\alpha$ exactly from the quoted ATM vol (smallest positive real root), and a two-dimensional least squares runs over $(\rho,\nu)$ reparametrised as $(\tanh x_1, e^{x_2})$. The fitted smile passes exactly through the most liquid quote by construction, and the optimisation is unconstrained and well conditioned. Closed-loop tests (smiles generated from known parameters) recover $(\alpha,\rho,\nu)$ to $10^{-6}$.
+
+\subsection{Cube interpolation}
+Between calibrated $(T_{\exp},\tau)$ nodes the cube interpolates the SABR \emph{parameters} (and the forward) bilinearly, then evaluates the formula. Interpolating vols strike-by-strike can create smiles unattainable by any diffusion; interpolating parameters guarantees that every point of the cube exposes an internally consistent smile --- the property the CMS replication consumes.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.95\textwidth]{figs/sabr_smiles.png}
+\caption{Calibrated shifted-SABR smiles at four cube nodes. The dotted vertical line marks the $0\%$ strike, reachable thanks to the shift.}
+\label{fig:smiles}
+\end{figure}
+
+\section{CMS pricing by static replication}\label{sec:cms}
+
+\subsection{The measure problem}
+A CMS flow pays $S(T)$ at a payment date $T_p$, so its value is $P(0,T_p)\,\E^{T_p}[S(T)]$, while the smile lives under $\Qa$ where $\E^{A}[S]=F$. The Radon--Nikodym density is proportional to $P(T,T_p)/A(T)$. Following the terminal-swap-rate approach \cite{hagan2003}, this ratio is approximated by a deterministic function of the swap rate (flat-curve bond math, annual fixed leg, payment delay $\delta$):
+\begin{equation}
+G(S)=\frac{(1+S)^{-\delta}}{\sum_{i=1}^{n}(1+S)^{-i}},\qquad
+\E^{T_p}[S]=\frac{\E^{A}[S\,G(S)]}{\E^{A}[G(S)]}.
+\end{equation}
+$G$ is increasing in $S$: when rates rise, the annuity loses more value than the single payment, so the payment measure overweights high-rate states and the CMS rate exceeds the forward --- the sign, mechanism and (through the annuity duration) the magnitude of the adjustment in one argument.
+
+\subsection{Replication as a hedge recipe}
+Expectations $\E^{A}[f(S)]$ are computed by the discrete Carr--Madan decomposition: $f$ is approximated piecewise-linearly on a strike mesh, and each slope change $w_j$ at strike $x_j$ \emph{is} a position of $w_j$ swaptions:
+\begin{equation}
+\E^{A}[f(S)] \;=\; f(F) + s_R\,c(F) - s_L\,p(F) + \sum_{x_j>F} w_j\,c(x_j) + \sum_{x_j<F} w_j\,p(x_j),
+\end{equation}
+with $c,p$ undiscounted Bachelier prices at the SABR vol of each strike. Only payoff \emph{values} are needed, convergence is $O(\Delta^2)$, and the weights are directly the hedge notionals --- a CMS desk is structurally long swaption wings, and this formula says exactly how much of which strike. The mesh truncation (lower bound just above $-s$, upper bound several standard deviations above $F$) is a documented modelling choice motivated by the Hagan wing behaviour. Validation: $\E^{A}[1]=1$ and $\E^{A}[S]=F$ exactly; replicated vanillas match direct Bachelier prices; in the degenerate Gaussian case ($\beta=0,\nu\to0$), $\E^{A}[S^2]=F^2+\sigma^2T$ is recovered to $10^{-4}$ relative.
+
+\subsection{Numerical results}
+Table~\ref{tab:ca} reports convexity adjustments on the synthetic market. Two features carry the economics: the adjustment scales with the annuity duration (2Y vs 30Y tenor: a factor ${\sim}25$) and with $\sigma^2 T$; and the full replication exceeds Hagan's smile-less quick formula $\mathrm{CA}\approx (G'/G)\,\sigma_{\text{ATM}}^2 T$ by a growing margin --- the \emph{smile contribution}, worth $26$\,bp on the 10Y$\times$30Y point.
+
+\begin{table}[t]
+\centering
+\begin{tabular}{lcccc}
+\toprule
+Node & Forward & CMS rate & CA (replication) & CA (Hagan quick) \\
+\midrule
+1Y$\times$2Y   & 2.151\% & 2.155\% & 0.4\,bp  & 0.3\,bp \\
+1Y$\times$30Y  & 2.536\% & 2.636\% & 10.0\,bp & 8.8\,bp \\
+5Y$\times$2Y   & 2.649\% & 2.671\% & 2.2\,bp  & 1.6\,bp \\
+5Y$\times$30Y  & 2.546\% & 3.060\% & 51.4\,bp & 41.3\,bp \\
+10Y$\times$2Y  & 2.951\% & 2.992\% & 4.1\,bp  & 2.7\,bp \\
+10Y$\times$30Y & 2.450\% & 3.409\% & 95.9\,bp & 69.7\,bp \\
+\bottomrule
+\end{tabular}
+\caption{CMS convexity adjustments (payment delay one year, synthetic market).}
+\label{tab:ca}
+\end{table}
+
+\section{CMS spread options and the steepener}
+
+\subsection{Dependence is the new parameter}
+The payoff $(S_{30}-S_{2}-K)^+$ depends on the joint law of two rates; vanilla markets pin the marginals only. The dependence is quoted as a correlation. Two pricers are implemented. The bivariate-normal quick quote treats each rate as Gaussian at its ATM vol, so the spread is Gaussian with $\sigma_{\text{spr}}^2=\sigma_1^2+\sigma_2^2-2\rho\sigma_1\sigma_2$ and the caplet is a one-line Bachelier price. The production pricer keeps the full smile: each marginal CDF is extracted by Breeden--Litzenberger, $F_S(x)=1+\partial C/\partial K$, recentred on its CMS-adjusted mean by moment matching on the discretised law (the shifted-SABR left tail piles mass near the domain boundary, so recentring on the \emph{measured} mean is required for exact CMS-forward calibration), and the marginals are coupled by a Gaussian copula evaluated on a $64\times64$ Gauss--Hermite grid. In the degenerate Gaussian case both pricers agree to $0.2\%$.
+
+The Gaussian copula's known deficiencies are part of the deliverable: no tail dependence, and a single $\rho$ cannot reprice all strikes (a correlation smile, structurally the CDO story). $\rho$ is therefore treated as a strike-level implied quoting device, with an \texttt{implied\_correlation} inverter.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.8\textwidth]{figs/steepener_vs_correlation.png}
+\caption{CMS 30Y--2Y spread caplet (5Y expiry, strike 0) against copula correlation: the premium is close to a pure correlation quote.}
+\label{fig:corr}
+\end{figure}
+
+\subsection{The steepener}
+The coupon $\min(\max(L\,(S_{30}-S_{2}),\,\text{floor}),\,\text{cap})$ decomposes as $\text{floor}+L\,[C(\text{floor}/L)-C(\text{cap}/L)]$: a call spread on the spread. On the synthetic market at 5Y expiry, the raw forward spread is $-10.3$\,bp while the CMS-adjusted spread is $+38.9$\,bp: convexity flips the sign of the spread the desk actually prices --- the single most instructive number produced by the library. At $\rho=0.75$ the coupon (floor $0$, cap $6\%$, leverage $4$) values at $2.45\%$.
+
+\section{Risk}
+
+Key-rate deltas are computed by bumping each \emph{market quote} by $1$\,bp and re-bootstrapping the full multi-curve setup: risk is expressed against tradable instruments, quote bumps propagate correctly through non-local interpolation, and the resulting vector is directly a hedge recipe. Consistency checks: the key-rate profile of a par 10Y swap concentrates at the 10Y quote; the sum of key-rates matches the parallel DV01 within $2\%$; the parallel DV01 of a par swap matches its annuity within $5\%$. Vega is bucketed per cube node by shifting the ATM vol $1$\,bp and re-implying $\alpha$ at fixed $(\rho,\nu)$ (a level shift of the smile); an ATM swaption's vega concentrates in its own node with off-diagonal leakage below $5\%$.
+
+\section{Sovereign RV toolkit}
+
+The RV layer targets trader-facing diagnostics on government curves. Nelson--Siegel--Svensson is fitted by least squares ($\tau_i$ kept positive by exponential reparametrisation); the fitted curve is the fair-value benchmark and per-bond residuals are the rich/cheap signal (synthetic OAT-like curve: RMSE $0.1$\,bp). PCA on daily curve \emph{changes} recovers the Litterman--Scheinkman structure (level $81\%$, slope $18\%$, curvature $1\%$ of variance on the synthetic three-factor history), and level/slope-neutral butterflies are built by solving the $2\times2$ system on the wing weights (2s5s10s: $-0.65/+1.00/-0.35$). Carry and roll-down follow the exact log-price decomposition
+\begin{equation}
+\underbrace{(y(m)-f)\,h}_{\text{carry}} \;+\; \underbrace{(y(m)-y(m-h))\,(m-h)}_{\text{roll-down}} \;=\; y(m)\,m - y(m-h)(m-h) - f\,h,
+\end{equation}
+whose sum is the total holding-period return on an unchanged curve. On the sample curve the 10Y point offers $182$\,bp p.a. total while the 30Y point loses roll ($-30$\,bp p.a.) on the inverted long end --- the kind of asymmetry the toolkit is built to surface.
+
+\section{Validation summary}
+
+The suite (55 tests) enforces: repricing of every curve calibration instrument to $<0.01$\,bp under both interpolation schemes; positive forwards and a positive Euribor/ESTR basis; exact SABR parameter recovery in closed loop and put--call parity at cube vols; replication identities ($\E[1],\E[S],\E[S^2]$, vanilla recovery); positivity, tenor-ordering, vol-monotonicity and zero-vol limit of CMS adjustments; copula--Gaussian agreement in the degenerate case and implied-correlation round trips; key-rate/parallel consistency and vega locality; NSS round trips, PCA factor recovery, butterfly neutrality.
+
+\section{Limitations and extensions}
+
+Known simplifications: no payment lag on swap legs; the annuity mapping is the flat-curve standard model (a linear TSR or one-factor mapping would refine it); marginal recentring is a location shift rather than an exact application of the $G$-weight to the density; the Hagan wing is truncated rather than repaired (an arbitrage-free SABR backbone is the natural upgrade); correlation is a flat input rather than a fitted surface. Planned extensions: QuantLib benchmarking in CI, Jacobian-based (algorithmic) key-rate risk validated against the bump engine, and real-data adapters (ECB/Bundesbank) for the RV layer.
+
+\begin{thebibliography}{9}
+\bibitem{hagan2002} P.~Hagan, D.~Kumar, A.~Le\'sniewski, D.~Woodward, \emph{Managing Smile Risk}, Wilmott Magazine, 2002.
+\bibitem{hagan2003} P.~Hagan, \emph{Convexity Conundrums: Pricing CMS Swaps, Caps, and Floors}, Wilmott Magazine, 2003.
+\bibitem{haganwest} P.~Hagan, G.~West, \emph{Interpolation Methods for Curve Construction}, Applied Mathematical Finance, 2006.
+\bibitem{west2005} G.~West, \emph{Calibration of the SABR Model in Illiquid Markets}, Applied Mathematical Finance, 2005.
+\bibitem{ap} L.~Andersen, V.~Piterbarg, \emph{Interest Rate Modeling}, Atlantic Financial Press, 2010.
+\bibitem{berrahoui} M.~Berrahoui, \emph{Pricing CMS Spread Options and Digital CMS Spread Options with Smile}, Wilmott Magazine, 2004.
+\bibitem{ls} R.~Litterman, J.~Scheinkman, \emph{Common Factors Affecting Bond Returns}, Journal of Fixed Income, 1991.
+\end{thebibliography}
+
+\end{document}

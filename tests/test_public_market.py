@@ -200,3 +200,22 @@ def test_csv_in_percent_is_refused(tmp_path):
     path.write_text("tenor,rate\n10Y,2.47\n")
     with pytest.raises(ValueError, match="decimal"):
         load_quotes(path)
+
+
+def test_40y_quote_extends_the_curve_when_it_is_trustworthy(trades, fixings):
+    without = pm.load_public_market(DAY, trades=trades)
+    assert any("no usable 40Y" in w and "Euribor" in w for w in without.warnings)
+
+    extended = pm.load_public_market(DAY, trades=trades + [irs(40, 0.0240), irs(40, 0.02401)])
+    assert "40Y" in extended.irs
+    assert not any("40Y" in w and "Euribor" in w and "no usable" in w for w in extended.warnings)
+    assert extended.euribor.zero_rate(20.0) == pytest.approx(without.euribor.zero_rate(20.0),
+                                                             abs=1e-8)
+    assert extended.euribor.zero_rate(39.0) < without.euribor.zero_rate(39.0)
+
+
+@pytest.mark.parametrize("rates", [[0.0240], [0.0240, 0.0290]])
+def test_40y_quote_nothing_can_confirm_is_dropped(trades, fixings, rates):
+    mkt = pm.load_public_market(DAY, trades=trades + [irs(40, r) for r in rates])
+    assert "40Y" not in mkt.irs
+    assert any("40Y dropped" in w for w in mkt.warnings)

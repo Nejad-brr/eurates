@@ -32,7 +32,8 @@ class RiskSummary:
     correlation_eur_per_pt: float | None  # rho +0.01; None if the trade has no rho
 
 
-def _bumped_cube(cube: VolCube, bump: float) -> VolCube:
+def bumped_cube(cube: VolCube, bump: float) -> VolCube:
+    """Every ATM normal vol moved by `bump` (decimal), smile shape kept."""
     grid = [[_with_atm_bump(p, bump) for p in row] for row in cube.grid]
     return VolCube(cube.expiries, cube.tenors, grid)
 
@@ -49,7 +50,7 @@ def risk_summary(product: Product, quotes: MarketQuotes) -> RiskSummary:
     pv = product.pv_eur(market)
     vega = correlation = None
     if quotes.cube is not None:
-        bumped_vol = replace(market, cube=_bumped_cube(quotes.cube, 1e-4))
+        bumped_vol = replace(market, cube=bumped_cube(quotes.cube, 1e-4))
         vega = float(product.pv_eur(bumped_vol) - pv)
     if isinstance(product, Steepener):
         step = 0.01 if product.rho <= 0.99 else -0.01

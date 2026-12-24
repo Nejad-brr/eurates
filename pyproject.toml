@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "eurates"
-version = "0.3.0"
+version = "0.4.0"
 description = "Pedagogical EUR rates pricing library: multi-curve, SABR, CMS"
 requires-python = ">=3.10"
 dependencies = ["numpy", "scipy"]
@@ -14,6 +14,8 @@ dependencies = ["numpy", "scipy"]
 # Install with:  pip install -e ".[dev]"
 # Verified downloads of public market data (eurates.data.public_sources).
 market = ["certifi"]
+# Desk app (app/desk_app.py).
+app = ["certifi", "streamlit"]
 dev = ["certifi", "pytest", "matplotlib", "streamlit", "QuantLib"]
 
 [tool.setuptools.packages.find]

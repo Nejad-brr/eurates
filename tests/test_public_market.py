@@ -219,3 +219,16 @@ def test_40y_quote_nothing_can_confirm_is_dropped(trades, fixings, rates):
     mkt = pm.load_public_market(DAY, trades=trades + [irs(40, r) for r in rates])
     assert "40Y" not in mkt.irs
     assert any("40Y dropped" in w for w in mkt.warnings)
+
+
+def test_untraded_estr_tenors_follow_the_basis_not_a_straight_line():
+    reference = dict([_q(5, 0.0300), _q(10, 0.0330), _q(20, 0.0345), _q(30, 0.0325),
+                      _q(40, 0.0305)])
+    traded = dict([_q(5, 0.0270), _q(10, 0.0306), _q(30, 0.0315)])  # basis 30, 24, 10 bp
+    filled, notes = pm.fill_from_basis(traded, reference)
+    assert list(filled) == ["5Y", "10Y", "20Y", "30Y", "40Y"]
+    assert filled["20Y"].rate == pytest.approx(0.0345 - 0.0017)   # basis halfway: 17 bp
+    assert filled["40Y"].rate == pytest.approx(0.0305 - 0.0010)   # basis held flat
+    assert filled["20Y"].n_trades == 0 and not filled["20Y"].reliable
+    assert filled["10Y"] == traded["10Y"]
+    assert "20Y" in notes[0]

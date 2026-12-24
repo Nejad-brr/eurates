@@ -29,6 +29,7 @@ from .public_sources import (DEFAULT_CACHE, MarketDataUnavailable, SourceUnreach
 
 STANDARD_TENORS = (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 15, 20, 25, 30)
 REQUIRED_TENORS = (5, 10, 30)
+LONG_TENOR = 40  # a CMS 30Y fixing in 9 years needs the curve out to 39 years; rarely traded
 MIN_TRADES = 3
 MAX_IQR_BP = 5.0
 _VOL_RANGE = (0.0020, 0.0200)  # 20 to 200 bp: outside, the premium is not a plain swaption's
@@ -114,7 +115,7 @@ def par_quotes(trades: list[dict[str, str]], day: date, is_index) -> dict[str, P
     """Median par rate per standard tenor, for the swaps selected by `is_index`."""
     by_tenor: dict[int, list[float]] = defaultdict(list)
     for t in trades:
-        if is_index(t) and (par := _spot_par(t, day)) and par[0] in STANDARD_TENORS:
+        if is_index(t) and (par := _spot_par(t, day)) and par[0] in (*STANDARD_TENORS, LONG_TENOR):
             by_tenor[par[0]].append(par[1])
     return {
         f"{n}Y": ParQuote(f"{n}Y", float(np.median(r)), len(r),
@@ -166,6 +167,15 @@ def _checked(name: str, quotes: dict[str, ParQuote], fixing: float | None = None
     missing = [f"{n}Y" for n in REQUIRED_TENORS if f"{n}Y" not in quotes]
     if missing:
         raise MarketDataUnavailable(f"{name}: no usable trade at {', '.join(missing)}")
+    if long_quote := quotes.get(f"{LONG_TENOR}Y"):
+        # nothing beyond it to check it against: it must at least agree with itself
+        if long_quote.n_trades < 2 or long_quote.iqr_bp > MAX_IQR_BP:
+            quotes = {k: q for k, q in quotes.items() if q is not long_quote}
+            notes.append(f"{LONG_TENOR}Y dropped: {long_quote.n_trades} trade(s), "
+                         f"dispersion {long_quote.iqr_bp:.1f} bp")
+    if f"{LONG_TENOR}Y" not in quotes:
+        notes.append(f"no usable {LONG_TENOR}Y: forwards are flat beyond 30Y, which CMS 30Y "
+                     "coupons depend on")
     thin = [k for k, q in quotes.items() if not q.reliable]
     absent = [f"{n}Y" for n in STANDARD_TENORS if f"{n}Y" not in quotes]
     if thin:

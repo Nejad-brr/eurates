@@ -15,4 +15,4 @@ __all__ = [
     "add_tenor", "generate_schedule", "parse_tenor", "spot_date",
     "bootstrap", "Curve", "make_deposit", "make_irs", "make_ois",
 ]
-__version__ = "0.2.0"
+__version__ = "0.3.0"

@@ -39,6 +39,38 @@ estr.df(10.0)                              # 10Y discount factor
 euribor6m.forward_rate(d1, d2)             # 6M Euribor forward
 ```
 
+## Pricing whole trades (0.3.0)
+
+`eurates.products` prices a swap, a swaption, a CMS swap and a capped/floored
+CMS steepener over their full schedule, in EUR (`examples/06_price_trades.py`):
+
+```python
+from eurates.products import make_steepener, risk_summary, sample_quotes
+
+quotes = sample_quotes()
+trade = make_steepener(quotes.valuation_date, "10Y", 10e6,
+                       leverage=4.0, floor=0.0, cap=0.06, rho=0.75)
+risk_summary(trade, quotes)       # PV, DV01, vega, correlation risk
+trade.coupons(quotes.market())    # one line per coupon
+```
+
+Read before using a number:
+
+- **Conventions**: structured leg 30E/360, annual by default, fixed two TARGET
+  days before each period and paid at its end, against Euribor 6M + spread.
+- **Not covered**: callable or autocallable features, trades with past fixings,
+  coupons fixing beyond the vol cube (refused). No credit, funding or bid/offer.
+- **The curve beyond 30Y matters.** A CMS 30Y fixing in 9 years needs forwards
+  out to 39 years. Without a 40Y quote they are flat, and 50 bp there moves a
+  10Y 4x steepener by about 0.8% of notional. `beyond_curve_years` shows it
+  coupon by coupon; the public loader uses the 40Y Euribor swap when it traded.
+- **Risk** holds ATM normal vols fixed when curves move.
+- **Checked against QuantLib** with a flat normal vol: swaps and swaptions to
+  rounding, CMS 10Y leg to 0.02%, steepener leg to 1%. The steepener gap is
+  mostly QuantLib's normalisation of the CMS measure change (see
+  `test_cms30_gap_to_quantlib_is_its_normalisation`). With a smile, the only
+  outside check is Monte Carlo.
+
 ## Changes in 0.2.0
 
 - **CMS spread options were mispriced.** 0.1.0 translated each marginal to the

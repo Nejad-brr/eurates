@@ -45,8 +45,8 @@ print(f"\n5Y-expiry CMS forwards: 30Y {cms30*100:.3f}%  |  2Y {cms2*100:.3f}%")
 print(f"raw fwd spread: {(p30.forward-p2.forward)*1e4:+.1f} bp  ->  "
       f"CMS-adjusted spread: {(cms30-cms2)*1e4:+.1f} bp   (convexity flips the sign!)")
 
-m30 = SmileMarginal(p30, mean=cms30)
-m2 = SmileMarginal(p2, mean=cms2)
+m30 = SmileMarginal(p30, map30)
+m2 = SmileMarginal(p2, map2)
 sig30, sig2 = p30.vol(p30.forward), p2.vol(p2.forward)
 
 rhos = np.linspace(-0.5, 0.99, 60)

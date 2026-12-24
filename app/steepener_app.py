@@ -65,8 +65,8 @@ def compute_scenario(parallel_bp: float = 0.0, slope_bp: float = 0.0,
 
     p30, cms30 = smile("30Y", 30)
     p2, cms2 = smile("2Y", 2)
-    m30 = SmileMarginal(p30, mean=cms30)
-    m2 = SmileMarginal(p2, mean=cms2)
+    m30 = SmileMarginal(p30, mapping=AnnuityMapping(30, 1.0))
+    m2 = SmileMarginal(p2, mapping=AnnuityMapping(2, 1.0))
 
     return {
         "fwd30": p30.forward, "fwd2": p2.forward,

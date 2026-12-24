@@ -32,6 +32,7 @@ choice, not a numerical detail.
 """
 from __future__ import annotations
 
+from functools import lru_cache
 from typing import Callable
 
 import numpy as np
@@ -52,23 +53,42 @@ def default_mesh(params: SABRParams, n_left: int = 400, n_right: int = 1200,
     return np.concatenate([left, right])
 
 
+@lru_cache(maxsize=256)
+def _default_mesh_prices(params: SABRParams) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """(mesh, calls, puts) on the default mesh. SABRParams is frozen, so the
+    result is cached: one smile is replicated against many payoffs."""
+    x = default_mesh(params)
+    calls, puts = _otm_prices(params, x)
+    for a in (x, calls, puts):
+        a.setflags(write=False)
+    return x, calls, puts
+
+
+def _otm_prices(params: SABRParams, x: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    F, T = params.forward, params.expiry
+    vols = [params.vol(k) for k in x]
+    calls = np.array([bachelier.price(F, k, T, v, 1.0, True) for k, v in zip(x, vols)])
+    puts = np.array([bachelier.price(F, k, T, v, 1.0, False) for k, v in zip(x, vols)])
+    return calls, puts
+
+
 def replicate(
     payoff: Callable[[np.ndarray], np.ndarray],
     params: SABRParams,
     mesh: np.ndarray | None = None,
 ) -> float:
     """E^A[payoff(S_T)] by piecewise-linear static replication on the smile."""
-    x = default_mesh(params) if mesh is None else np.asarray(mesh, dtype=float)
-    F, T = params.forward, params.expiry
+    if mesh is None:
+        x, calls, puts = _default_mesh_prices(params)
+    else:
+        x = np.asarray(mesh, dtype=float)
+        calls, puts = _otm_prices(params, x)
+    F = params.forward
     m = int(np.argmin(np.abs(x - F)))  # forward node
 
     f = np.asarray(payoff(x), dtype=float)
     slopes = np.diff(f) / np.diff(x)           # slope on each interval
     kink = np.diff(slopes)                     # slope change at interior nodes x[1:-1]
-
-    vols = np.array([params.vol(k) for k in x])
-    calls = np.array([bachelier.price(F, k, T, v, 1.0, True) for k, v in zip(x, vols)])
-    puts = np.array([bachelier.price(F, k, T, v, 1.0, False) for k, v in zip(x, vols)])
 
     value = f[m]
     value += slopes[m] * calls[m] - slopes[m - 1] * puts[m]   # kink at the forward

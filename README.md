@@ -24,8 +24,8 @@ accompanying technical note. Calibration instruments must reprice to
 
 ```bash
 pip install -e .
-pytest                        # 55 tests: curves reprice < 0.01 bp, smiles recover
-                              # exactly, replication & risk validated vs closed forms
+pytest                        # curves reprice < 0.01 bp, smiles recover exactly,
+                              # curves, swaptions and CMS convexity match QuantLib
 python examples/01_build_curves.py    # ... 02, 03, 04
 streamlit run app/steepener_app.py    # interactive steepener repricer
 python examples/01_build_curves.py
@@ -38,6 +38,37 @@ estr, euribor6m = sample_market()          # bootstraps both curves
 estr.df(10.0)                              # 10Y discount factor
 euribor6m.forward_rate(d1, d2)             # 6M Euribor forward
 ```
+
+## Changes in 0.2.0
+
+- **CMS spread options were mispriced.** 0.1.0 translated each marginal to the
+  CMS mean instead of reweighting it to the payment measure, so the copula
+  contradicted the library's own CMS caplets by up to 7 bp. The reference
+  steepener (5Y, 4x, 0/6%, rho 0.75) moves from **2.45% to 2.27%**.
+  `SmileMarginal(params, mean=...)` is now `SmileMarginal(params, mapping)`.
+- **Off-node smiles use the curve forward.** `cube.params_at(expiry, tenor, forward)`;
+  blending node forwards was up to 7 bp off.
+- **No extrapolation**: outside the calibrated grid the cube raises
+  `OutsideCalibratedDomain`. Meaningless steepener terms raise `ValueError`.
+- **QuantLib benchmark** in `tests/test_quantlib.py`.
+- **Real end-of-day curves** from free public data (below).
+
+Known limits: the Hagan wing is arbitrageable at 10Y expiry (see
+`SmileMarginal.arbitrage_error`; CMS caplets are then met to about 2 bp only),
+and correlation remains a flat input.
+
+## Real curves from public data
+
+```bash
+pip install -e ".[market]"
+python examples/05_public_market.py            # latest complete day
+```
+
+ESTR and Euribor 6M curves are built from the swaps reported to DTCC under US
+rules, plus the ECB and Bundesbank fixings. Levels are **indicative**: medians
+of the day's trades, each with its trade count and dispersion. There is no
+smile and no correlation in these sources. Commercial use of Euribor needs an
+EMMI licence; downloaded files stay in `data/private/` (gitignored).
 
 ## Design choices (milestone 1)
 
@@ -76,5 +107,5 @@ from local CSVs in `data/private/` (gitignored). No licensed data
 
 ## Roadmap
 
-QuantLib benchmarking in CI, Jacobian-based key-rate risk validated
+Jacobian-based key-rate risk validated
 against the bump engine, ECB/Bundesbank data adapters for the RV layer.

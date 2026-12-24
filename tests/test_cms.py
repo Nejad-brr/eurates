@@ -1,7 +1,9 @@
 import math
+from dataclasses import replace
 
 import numpy as np
 import pytest
+from scipy.special import ndtr
 
 from eurates.cms.convexity import (
     AnnuityMapping,
@@ -117,23 +119,89 @@ def test_copula_matches_bivariate_normal_in_gaussian_case():
         assert copula == pytest.approx(closed, rel=2e-3), rho
 
 
-def test_marginal_mean_recentring():
-    m = SmileMarginal(P30, mean=P30.forward + 0.004)
-    u = np.linspace(0.001, 0.999, 4001)
-    mean = np.trapezoid(m.quantile(u), u)  # E[S] = int_0^1 q(u) du
-    assert mean == pytest.approx(P30.forward + 0.004, abs=3e-4)
+@pytest.mark.parametrize("params, mapping", [(P30, MAP30), (P2, MAP2)])
+def test_marginal_reprices_cms_caplets(params, mapping):
+    """The law fed to the copula must agree with the replicated CMS caplets at
+    EVERY strike, not only in the mean (v0.1.0 missed this by up to 7 bp)."""
+    m = SmileMarginal(params, mapping)
+    assert m.mean == pytest.approx(cms_rate(params, mapping), abs=1e-15)
+    assert m.probs @ m.nodes == pytest.approx(m.mean, abs=1e-12)
+    assert np.all(m.probs >= 0.0)
+    for k in np.arange(-0.01, 0.1001, 0.005):
+        expected = cms_caplet_expectation(params, mapping, k)
+        assert m.call(k) == pytest.approx(expected, abs=0.5e-4), k
+
+
+def test_marginal_without_mapping_is_the_annuity_law():
+    m = SmileMarginal(P30)
+    for k in (0.0, 0.02, 0.03, 0.06):
+        direct = bachelier.price(P30.forward, k, P30.expiry, P30.vol(k), 1.0, True)
+        assert m.call(k) == pytest.approx(direct, abs=0.5e-4)
+
+
+def test_marginal_stays_a_probability_law_when_the_hagan_wing_is_arbitrageable():
+    long_dated = SABRParams(0.033, 0.5, -0.35, 0.34, 0.03, 0.0271, 10.0)
+    m = SmileMarginal(long_dated, MAP30)
+    assert m.arbitrage_error > 1e-5          # the raw smile IS arbitrageable
+    assert np.all(m.probs >= 0.0)
+    assert m.cdf_values[-1] == pytest.approx(1.0, abs=1e-12)
+
+
+@pytest.mark.parametrize("rho", [-0.5, 0.0, 0.75, 0.95])
+def test_steepener_coupon_matches_monte_carlo(rho):
+    m1, m2 = SmileMarginal(P30, MAP30), SmileMarginal(P2, MAP2)
+    z = np.random.default_rng(7).standard_normal((2, 1_000_000))
+    s1 = m1.quantile(ndtr(rho * z[0] + math.sqrt(1 - rho**2) * z[1]))
+    s2 = m2.quantile(ndtr(z[0]))
+    payoff = np.clip(4.0 * (s1 - s2), 0.0, 0.06)
+    coupon = capped_floored_spread_coupon(m1, m2, rho, 4.0, 0.0, 0.06)
+    assert abs(coupon - payoff.mean()) < 4.0 * payoff.std() / 1000.0
+
+
+def test_spread_option_parity_and_comonotone_limit():
+    m1, m2 = SmileMarginal(P30, MAP30), SmileMarginal(P2, MAP2)
+    call = spread_option_copula(m1, m2, 0.6, 0.002)
+    put = spread_option_copula(m1, m2, 0.6, 0.002, payer=False)
+    assert put >= 0.0
+    assert call - put == pytest.approx(m1.mean - m2.mean - 0.002, abs=1e-12)
+    assert spread_option_copula(m1, m1, 1.0, 0.0) == pytest.approx(0.0, abs=2e-5)
+
+
+@pytest.mark.parametrize("kwargs", [
+    dict(rho=0.75, leverage=0.0, floor=0.0, cap=0.06),
+    dict(rho=0.75, leverage=-1.0, floor=0.0, cap=0.06),
+    dict(rho=0.75, leverage=4.0, floor=0.06, cap=0.0),
+    dict(rho=1.5, leverage=4.0, floor=0.0, cap=0.06),
+    dict(rho=0.75, leverage=float("nan"), floor=0.0, cap=0.06),
+])
+def test_meaningless_steepener_terms_are_refused(kwargs):
+    m1, m2 = SmileMarginal(P30, MAP30), SmileMarginal(P2, MAP2)
+    with pytest.raises(ValueError):
+        capped_floored_spread_coupon(m1, m2, **kwargs)
 
 
 def test_implied_correlation_roundtrip():
-    m1 = SmileMarginal(P30, mean=cms_rate(P30, MAP30))
-    m2 = SmileMarginal(P2, mean=cms_rate(P2, MAP2))
+    m1 = SmileMarginal(P30, MAP30)
+    m2 = SmileMarginal(P2, MAP2)
     target = spread_option_copula(m1, m2, rho=0.72, strike=0.0)
     assert implied_correlation(target, m1, m2, 0.0) == pytest.approx(0.72, abs=1e-6)
 
 
 def test_steepener_coupon_within_floor_cap():
-    m1 = SmileMarginal(P30, mean=cms_rate(P30, MAP30))
-    m2 = SmileMarginal(P2, mean=cms_rate(P2, MAP2))
+    m1 = SmileMarginal(P30, MAP30)
+    m2 = SmileMarginal(P2, MAP2)
     coupon = capped_floored_spread_coupon(m1, m2, rho=0.75,
                                           leverage=4.0, floor=0.0, cap=0.06)
     assert 0.0 <= coupon <= 0.06
+
+
+def test_steepener_coupon_is_smooth_enough_to_bump():
+    """Parallel 0.5 bp bumps must all give the same slope: it is a small
+    difference between two large leg sensitivities, so quadrature noise shows."""
+    def coupon_bp(bump_bp):
+        p30, p2 = (replace(p, forward=p.forward + bump_bp * 1e-4) for p in (P30, P2))
+        return 1e4 * capped_floored_spread_coupon(
+            SmileMarginal(p30, MAP30), SmileMarginal(p2, MAP2), 0.75, 4.0, 0.0, 0.06)
+
+    steps = np.diff([coupon_bp(b) for b in np.arange(0.0, 3.01, 0.5)])
+    assert np.ptp(steps) < 0.003

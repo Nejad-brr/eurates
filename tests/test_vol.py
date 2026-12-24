@@ -13,6 +13,7 @@ from eurates.data.synthetic import (
 )
 from eurates.instruments.swaption import make_swaption
 from eurates.vol import bachelier
+from eurates.vol.cube import OutsideCalibratedDomain
 from eurates.vol.calibration import SABRParams, calibrate_smile
 from eurates.vol.sabr import alpha_from_atm, sabr_normal_vol
 
@@ -104,7 +105,8 @@ def test_cube_interpolation_smoothness(swaption_market):
     mid = 0.5 * (e1 + e2)
     a1 = cube.params_at(e1, 10.0).alpha
     a2 = cube.params_at(e2, 10.0).alpha
-    am = cube.params_at(mid, 10.0).alpha
+    fwd = 0.5 * (cube.grid[2][3].forward + cube.grid[3][3].forward)
+    am = cube.params_at(mid, 10.0, fwd).alpha
     assert min(a1, a2) <= am <= max(a1, a2)
 
 
@@ -126,3 +128,25 @@ def test_vega_positive(swaption_market):
     sigma = cube.atm_vol(q["expiry"], 5.0)
     swpt = make_swaption(VAL, "2Y", "5Y", q["forward"])
     assert swpt.vega(euribor, estr, sigma) > 0
+
+
+@pytest.mark.parametrize("expiry, tenor", [("3Y", "15Y"), ("7Y", "7Y"), ("18M", "20Y")])
+def test_off_node_smile_sits_on_the_curve_forward(swaption_market, expiry, tenor):
+    cube, _, estr, euribor = swaption_market
+    swpt = make_swaption(VAL, expiry, tenor, 0.0)
+    t, n = swpt.expiry_time(estr), float(tenor[:-1])
+    fwd = swpt.forward(euribor, estr)
+    p = cube.params_at(t, n, fwd)
+    assert p.forward == fwd
+    assert p.vol(fwd) == pytest.approx(cube.atm_vol(t, n), abs=1e-10)
+    with pytest.raises(ValueError, match="forward"):
+        cube.params_at(t, n)
+
+
+@pytest.mark.parametrize("expiry, tenor", [(0.0, 10.0), (15.0, 10.0), (5.0, 40.0), (5.0, 0.5)])
+def test_cube_refuses_to_extrapolate(swaption_market, expiry, tenor):
+    cube, *_ = swaption_market
+    with pytest.raises(OutsideCalibratedDomain):
+        cube.params_at(expiry, tenor, 0.025)
+    with pytest.raises(OutsideCalibratedDomain):
+        cube.atm_vol(expiry, tenor)

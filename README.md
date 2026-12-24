@@ -27,8 +27,7 @@ pip install -e .
 pytest                        # curves reprice < 0.01 bp, smiles recover exactly,
                               # curves, swaptions and CMS convexity match QuantLib
 python examples/01_build_curves.py    # ... 02, 03, 04
-streamlit run app/steepener_app.py    # interactive steepener repricer
-python examples/01_build_curves.py
+streamlit run app/desk_app.py         # desk app: market, pricer, risk, scenarios
 ```
 
 ```python
@@ -38,6 +37,29 @@ estr, euribor6m = sample_market()          # bootstraps both curves
 estr.df(10.0)                              # 10Y discount factor
 euribor6m.forward_rate(d1, d2)             # 6M Euribor forward
 ```
+
+## Desk app (0.4.0)
+
+```bash
+pip install -e ".[app]"
+streamlit run app/desk_app.py
+```
+
+Runs locally, in French, with no API key. Four tabs: **Marché** (synthetic or
+public curves, editable quotes and vols), **Pricer**, **Risque**, **Scénarios**.
+Every price carries a trust level:
+
+- red: synthetic curves, or vols the user has not confirmed;
+- orange: real inputs with a known weakness (thin quote, maturity far from any
+  trade, unconfirmed smile, rates beyond the last quote, assumed correlation);
+- green: no known weakness. Still indicative, not a tradable quote.
+
+A steepener is never green: its correlation is an assumption.
+
+Also new: `with_vols` (a vol cube from a typed grid), `Scenario` and
+`scenario_breakdown`. Untraded ESTR tenors are now estimated from the Euribor
+curve minus the interpolated basis; joining the traded points directly was up
+to 1.7% off on the 20Y discount factor.
 
 ## Pricing whole trades (0.3.0)
 
@@ -134,7 +156,8 @@ from local CSVs in `data/private/` (gitignored). No licensed data
 - `notes/technical_note.pdf` — 7-page research-style note: derivations,
   numerical results, validation summary, limitations.
 - `docs/cours_0*.md` — full course notes (FR) for each milestone.
-- `app/steepener_app.py` — live steepener repricer (curves re-bootstrapped
+- `app/desk_app.py` — desk app (above).
+- `app/steepener_app.py` — earlier single-coupon demo: live steepener repricer (curves re-bootstrapped
   and smiles recalibrated on each slider move).
 
 ## Roadmap

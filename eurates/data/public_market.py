@@ -161,6 +161,24 @@ def drop_outliers(quotes: dict[str, ParQuote], fixing: float | None = None,
     return kept, notes
 
 
+def fill_from_basis(quotes: dict[str, ParQuote],
+                    reference: dict[str, ParQuote]) -> tuple[dict[str, ParQuote], list[str]]:
+    """Estimate untraded tenors as the reference rate minus an interpolated basis.
+
+    ESTR swaps often do not trade between 10Y and 30Y. Joining the two points
+    directly would miss the hump that the Euribor curve shows there, whereas
+    the basis between the two curves is small and smooth. The basis is held
+    flat outside the traded range. Estimates carry `n_trades` = 0."""
+    common = sorted(int(t[:-1]) for t in quotes if t in reference)
+    if len(common) < 2:
+        return quotes, []
+    basis = [reference[f"{n}Y"].rate - quotes[f"{n}Y"].rate for n in common]
+    filled = {t: ParQuote(t, q.rate - float(np.interp(int(t[:-1]), common, basis)), 0, 0.0)
+              for t, q in reference.items() if t not in quotes and int(t[:-1]) > common[0]}
+    notes = [f"estimated from the Euribor basis (no trade): {', '.join(filled)}"] if filled else []
+    return dict(sorted({**quotes, **filled}.items(), key=lambda kv: int(kv[0][:-1]))), notes
+
+
 def _checked(name: str, quotes: dict[str, ParQuote], fixing: float | None = None,
              reference: dict[str, ParQuote] | None = None):
     quotes, notes = drop_outliers(quotes, fixing, reference)
@@ -173,10 +191,13 @@ def _checked(name: str, quotes: dict[str, ParQuote], fixing: float | None = None
             quotes = {k: q for k, q in quotes.items() if q is not long_quote}
             notes.append(f"{LONG_TENOR}Y dropped: {long_quote.n_trades} trade(s), "
                          f"dispersion {long_quote.iqr_bp:.1f} bp")
-    if f"{LONG_TENOR}Y" not in quotes:
+    if reference is None and f"{LONG_TENOR}Y" not in quotes:
         notes.append(f"no usable {LONG_TENOR}Y: forwards are flat beyond 30Y, which CMS 30Y "
                      "coupons depend on")
     thin = [k for k, q in quotes.items() if not q.reliable]
+    if reference:
+        quotes, estimated = fill_from_basis(quotes, reference)
+        notes += estimated
     absent = [f"{n}Y" for n in STANDARD_TENORS if f"{n}Y" not in quotes]
     if thin:
         notes.append("thinly traded or dispersed: " + ", ".join(thin))

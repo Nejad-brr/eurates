@@ -2,12 +2,15 @@
 from __future__ import annotations
 
 import hashlib
+import sys
 
 import streamlit as st
 
 from eurates.curves.bootstrap import BootstrapError
 from eurates.vol.cube import OutsideCalibratedDomain
 
+# True in the online demo, where Python itself runs in the visitor's browser (web/build.py).
+WEB = sys.platform == "emscripten"
 BLUE, ORANGE = "#257de0", "#f47230"   # series colours, validated for colour blindness
 ENGINE_ERRORS = (ValueError, BootstrapError)
 

@@ -28,11 +28,12 @@ LABELS = {
 class DataOrigin:
     """Where the numbers of the market tab come from."""
 
-    synthetic_curves: bool = True
+    synthetic_curves: bool = True     # or typed in, and not confirmed yet
     vols_confirmed: bool = False      # the user vouches for the ATM vols
     smile_confirmed: bool = False     # ... and for rho and nu
     weak_euribor: frozenset[int] = field(default_factory=frozenset)  # thin or absent, in years
     euribor_years: tuple[int, ...] = ()                              # tenors in the curve
+    typed_curves: bool = False        # the user typed every quote
 
 
 @dataclass(frozen=True)
@@ -66,7 +67,8 @@ def _weak_neighbours(origin: DataOrigin, horizon: float) -> set[int]:
 def assess(trade, market: Market, origin: DataOrigin) -> Quality:
     found: list[tuple[Level, str]] = []
     if origin.synthetic_curves:
-        found.append((Level.RED, "Les courbes sont synthétiques."))
+        found.append((Level.RED, "Les taux saisis ne sont pas confirmés (onglet Marché)."
+                      if origin.typed_curves else "Les courbes sont synthétiques."))
     else:
         weak = sorted(set().union(*(_weak_neighbours(origin, h) for h in _horizons(trade, market))))
         if isinstance(trade, (SwapTrade, SwaptionTrade)):
@@ -97,7 +99,7 @@ def assess(trade, market: Market, origin: DataOrigin) -> Quality:
             found.append((Level.ORANGE, "Le smile long terme est corrigé de plus de 1 bp pour "
                                         "rester cohérent."))
     if isinstance(trade, Steepener):
-        found.append((Level.ORANGE, "La corrélation est une hypothèse de ta part, la même pour "
+        found.append((Level.ORANGE, "La corrélation est une hypothèse de votre part, la même pour "
                                     "tous les coupons."))
     level = max((lv for lv, _ in found), default=Level.GREEN)
     return Quality(level, tuple(text for _, text in sorted(found, key=lambda x: -x[0])))

@@ -1,0 +1,565 @@
+[
+ {
+  "question": "I receive the coupon on a 10-year CMS 30Y-2Y steepener, 4x, floor 0%, cap 6%, rho 0.75, EUR 10,000,000. Give me the DV01, the vega and the correlation risk.",
+  "model": "claude-sonnet-5-6",
+  "note": {
+   "title": "10Y CMS 30Y-2Y steepener, receive coupon: trade risk",
+   "thesis": "As a 10-year trade, receiving the coupon on EUR 10,000,000: DV01 is -EUR 9,119 per +1bp, vega is +EUR 17,431 per +1bp of ATM normal vol, and correlation risk is -EUR 8,672 per +0.01 of rho. These are on the synthetic demo market, not live levels.",
+   "key_numbers": [
+    {
+     "label": "DV01 (all curve quotes +1bp)",
+     "value": -9119.0,
+     "unit": "eur",
+     "source_tool_call": "compute_trade_risk"
+    },
+    {
+     "label": "Vega (all ATM normal vols +1bp)",
+     "value": 17431.0,
+     "unit": "eur",
+     "source_tool_call": "compute_trade_risk"
+    },
+    {
+     "label": "Correlation risk (rho +0.01)",
+     "value": -8672.0,
+     "unit": "eur",
+     "source_tool_call": "compute_trade_risk"
+    },
+    {
+     "label": "PV, receiving the CMS coupon",
+     "value": -217095.0,
+     "unit": "eur",
+     "source_tool_call": "price_trade"
+    },
+    {
+     "label": "Break-even funding spread over Euribor 6M",
+     "value": -24.0,
+     "unit": "bp",
+     "source_tool_call": "price_trade"
+    },
+    {
+     "label": "Assumed funding leg spread over Euribor 6M",
+     "value": 0.0,
+     "unit": "bp",
+     "source_tool_call": "assumption"
+    }
+   ],
+   "analysis": "| Risk (change in PV) | EUR |\n|---|---|\n| DV01, all curve quotes +1bp | -9,119 |\n| Vega, all ATM normal vols +1bp | +17,431 |\n| Correlation, rho +0.01 | -8,672 |\n\nOn these small moves, the position loses on higher rates and higher correlation, and gains on higher vol.\n\nBase PV is -EUR 217,095 against a funding leg at Euribor 6M + 0bp. The trade is fair against Euribor 6M - 24bp.\n\nThe DV01 and vega are totals. The split by curve quote and by vol node was not run.",
+   "assumptions": [
+    "The funding leg you pay is Euribor 6M flat (0bp spread). This was not specified and it sets the PV level.",
+    "The trade starts spot (two business days after the valuation date), not forward.",
+    "The CMS legs are the standard 30Y and 2Y, with one rho of 0.75 applied to every coupon."
+   ],
+   "caveats": [
+    "The market is a synthetic demo set (valuation date 2026-07-03), not real levels.",
+    "Some coupons depend on rates beyond the last Euribor quote, so they rely on curve extrapolation.",
+    "The long-dated smile was repaired by more than 1bp to stay consistent.",
+    "Rho is an input, not calibrated, and is the same for every coupon.",
+    "All three risks are small-move figures. Do not scale them to larger moves; those need a scenario reprice, which was not run."
+   ],
+   "tool_trajectory": [
+    "create_market_session",
+    "price_trade",
+    "compute_trade_risk"
+   ]
+  },
+  "cost_usd": 0.0284108,
+  "duration_ms": 30390.768791083246,
+  "steps": [
+   {
+    "tool": "create_market_session",
+    "args": {},
+    "result": {
+     "session_id": "base-3a004308",
+     "valuation_date": "2026-07-03",
+     "curves_built": [
+      "estr",
+      "euribor6m"
+     ],
+     "cube_nodes_calibrated": 30,
+     "curve_reprice_error_bp": 2.4980018054066022e-12,
+     "cube_fit_error_bp": 1.5612511283791264e-13,
+     "data_warnings": [
+      "synthetic demo market, not real levels"
+     ],
+     "meta": {
+      "compute_ms": 1816.7746248655021
+     }
+    },
+    "error": null
+   },
+   {
+    "tool": "price_trade",
+    "args": {
+     "session_id": "base-3a004308",
+     "product": "steepener",
+     "maturity": "10Y",
+     "direction": "receive",
+     "leverage": 4,
+     "floor_pct": 0,
+     "cap_pct": 6,
+     "rho": 0.75,
+     "notional_eur": 10000000
+    },
+    "result": {
+     "session_id": "base-3a004308",
+     "trade_id": "trd-1e8298a1",
+     "product": "steepener",
+     "start_date": "2026-07-07",
+     "end_date": "2036-07-07",
+     "notional_eur": 10000000.0,
+     "pv_eur": -217094.51379218674,
+     "pv_bp": -217.09451379218675,
+     "fixed_rate_pct": null,
+     "market_rate_pct": null,
+     "normal_vol_bp": null,
+     "fair_funding_spread_bp": -23.97843320344473,
+     "note_price_pct": 98.56568943117495,
+     "coupons": [],
+     "coupons_omitted": 0,
+     "warnings": [
+      "some coupons depend on rates beyond the last Euribor quote",
+      "the long-dated smile was repaired by more than 1bp to stay consistent",
+      "rho is an assumption, the same for every coupon",
+      "synthetic demo market, not real levels"
+     ],
+     "meta": {
+      "compute_ms": 7920.827459078282
+     }
+    },
+    "error": null
+   },
+   {
+    "tool": "compute_trade_risk",
+    "args": {
+     "session_id": "base-3a004308",
+     "trade_id": "trd-1e8298a1"
+    },
+    "result": {
+     "session_id": "base-3a004308",
+     "trade_id": "trd-1e8298a1",
+     "pv_eur": -217094.51379218674,
+     "dv01_eur": -9119.407012195094,
+     "vega_eur": 17431.212135749636,
+     "correlation_eur": -8671.94113416737,
+     "dv01_ladder": [],
+     "dv01_other_pillars_eur": null,
+     "vega_ladder": [],
+     "vega_other_nodes_eur": null,
+     "meta": {
+      "compute_ms": 7919.751250185072
+     }
+    },
+    "error": null
+   }
+  ]
+ },
+ {
+  "question": "Same side, same trade: receiving a 10-year CMS 30Y-2Y steepener, 4x, floor 0%, cap 6%, rho 0.75, EUR 10,000,000. If rates rise 25bp in parallel while the 2s30s steepens by 50bp, what is my total P&L and how much of it comes from the steepening?",
+  "model": "claude-sonnet-5-6",
+  "note": {
+   "title": "10Y CMS 30Y-2Y steepener, receive side: +25bp parallel with +50bp 2s30s",
+   "thesis": "As a 10-year trade, receiving the CMS coupon, your total P&L is +EUR 845,470. The steepening on its own contributes +EUR 1,078,571; the parallel rise on its own costs EUR 225,044, and the cross term costs EUR 8,057.",
+   "key_numbers": [
+    {
+     "label": "Total scenario P&L",
+     "value": 845470.0,
+     "unit": "eur",
+     "source_tool_call": "run_trade_scenario"
+    },
+    {
+     "label": "Slope (2s30s +50bp) P&L",
+     "value": 1078571.0,
+     "unit": "eur",
+     "source_tool_call": "run_trade_scenario"
+    },
+    {
+     "label": "Parallel (+25bp) P&L",
+     "value": -225044.0,
+     "unit": "eur",
+     "source_tool_call": "run_trade_scenario"
+    },
+    {
+     "label": "Cross P&L",
+     "value": -8057.0,
+     "unit": "eur",
+     "source_tool_call": "run_trade_scenario"
+    },
+    {
+     "label": "Base PV (receive CMS coupon)",
+     "value": -217095.0,
+     "unit": "eur",
+     "source_tool_call": "price_trade"
+    },
+    {
+     "label": "Scenario PV",
+     "value": 628375.0,
+     "unit": "eur",
+     "source_tool_call": "run_trade_scenario"
+    },
+    {
+     "label": "Funding spread over Euribor 6M",
+     "value": 0.0,
+     "unit": "bp",
+     "source_tool_call": "assumption"
+    },
+    {
+     "label": "2Y move within the slope shock",
+     "value": -25.0,
+     "unit": "bp",
+     "source_tool_call": "assumption"
+    },
+    {
+     "label": "30Y move within the slope shock",
+     "value": 25.0,
+     "unit": "bp",
+     "source_tool_call": "assumption"
+    }
+   ],
+   "analysis": "| Driver | P&L (EUR) |\n|---|---|\n| Steepening, 2s30s +50bp | +1,078,571 |\n| Parallel +25bp | -225,044 |\n| Cross | -8,057 |\n| **Total** | **+845,470** |\n\nPV goes from -EUR 217,095 to +EUR 628,375. The steepening is more than the whole net gain, with the parallel move and the cross term offsetting part of it.\n\nThe slope shock is defined as 2Y -25bp and 30Y +25bp, applied alongside the parallel move.",
+   "assumptions": [
+    "Funding leg is Euribor 6M flat (0bp spread); no spread was specified.",
+    "2s30s steepening is pivoted: 2Y -25bp and 30Y +25bp. A bear or bull steepener pivoted elsewhere would be a different split between parallel and slope.",
+    "The shock is instantaneous on the valuation date, with ATM normal vols and rho (0.75) unchanged."
+   ],
+   "caveats": [
+    "Synthetic demo market (valuation date 2026-07-03), not real levels.",
+    "Some coupons depend on rates beyond the last Euribor quote.",
+    "The long-dated smile was repaired by more than 1bp to stay consistent.",
+    "A single rho is assumed for every coupon; no correlation move was priced."
+   ],
+   "tool_trajectory": [
+    "create_market_session",
+    "price_trade",
+    "run_trade_scenario"
+   ]
+  },
+  "cost_usd": 0.0320748,
+  "duration_ms": 26391.313124913722,
+  "steps": [
+   {
+    "tool": "create_market_session",
+    "args": {},
+    "result": {
+     "session_id": "base-4106527c",
+     "valuation_date": "2026-07-03",
+     "curves_built": [
+      "estr",
+      "euribor6m"
+     ],
+     "cube_nodes_calibrated": 30,
+     "curve_reprice_error_bp": 2.4980018054066022e-12,
+     "cube_fit_error_bp": 1.5612511283791264e-13,
+     "data_warnings": [
+      "synthetic demo market, not real levels"
+     ],
+     "meta": {
+      "compute_ms": 1404.9843749962747
+     }
+    },
+    "error": null
+   },
+   {
+    "tool": "price_trade",
+    "args": {
+     "session_id": "base-4106527c",
+     "product": "steepener",
+     "maturity": "10Y",
+     "direction": "receive",
+     "leverage": 4,
+     "floor_pct": 0,
+     "cap_pct": 6,
+     "rho": 0.75,
+     "notional_eur": 10000000
+    },
+    "result": {
+     "session_id": "base-4106527c",
+     "trade_id": "trd-75ea95b4",
+     "product": "steepener",
+     "start_date": "2026-07-07",
+     "end_date": "2036-07-07",
+     "notional_eur": 10000000.0,
+     "pv_eur": -217094.51379218674,
+     "pv_bp": -217.09451379218675,
+     "fixed_rate_pct": null,
+     "market_rate_pct": null,
+     "normal_vol_bp": null,
+     "fair_funding_spread_bp": -23.97843320344473,
+     "note_price_pct": 98.56568943117495,
+     "coupons": [],
+     "coupons_omitted": 0,
+     "warnings": [
+      "some coupons depend on rates beyond the last Euribor quote",
+      "the long-dated smile was repaired by more than 1bp to stay consistent",
+      "rho is an assumption, the same for every coupon",
+      "synthetic demo market, not real levels"
+     ],
+     "meta": {
+      "compute_ms": 2731.770500075072
+     }
+    },
+    "error": null
+   },
+   {
+    "tool": "run_trade_scenario",
+    "args": {
+     "session_id": "base-4106527c",
+     "trade_id": "trd-75ea95b4",
+     "parallel_bp": 25,
+     "slope_bp": 50
+    },
+    "result": {
+     "session_id": "base-4106527c",
+     "trade_id": "trd-75ea95b4",
+     "base_pv_eur": -217094.51379218674,
+     "scenario_pv_eur": 628375.4283671947,
+     "pnl_eur": 845469.9421593815,
+     "parallel_pnl_eur": -225043.86623231298,
+     "slope_pnl_eur": 1078570.7464832372,
+     "vol_pnl_eur": 0.0,
+     "correlation_pnl_eur": 0.0,
+     "cross_pnl_eur": -8056.938091542805,
+     "meta": {
+      "compute_ms": 7667.862582951784
+     }
+    },
+    "error": null
+   }
+  ]
+ },
+ {
+  "question": "I'm long the 7Y point on the ESTR curve and plan to hold it for 6 months. What carry plus roll-down do I earn per annum, and how many bp can the yield rise before I lose money?",
+  "model": "claude-sonnet-5-6",
+  "note": {
+   "title": "ESTR 7Y: 6M carry and roll-down",
+   "thesis": "Long ESTR 7Y earns 67.9bp per annum of carry plus roll-down over a 6-month hold, assuming an unchanged curve. The 7Y yield can rise 5.2bp by the end of the 6 months before the position loses money (synthetic demo market).",
+   "key_numbers": [
+    {
+     "label": "Carry plus roll-down, annualized",
+     "value": 67.94,
+     "unit": "bp",
+     "source_tool_call": "compute_carry_rolldown"
+    },
+    {
+     "label": "Carry, annualized",
+     "value": 36.73,
+     "unit": "bp",
+     "source_tool_call": "compute_carry_rolldown"
+    },
+    {
+     "label": "Roll-down, annualized",
+     "value": 31.21,
+     "unit": "bp",
+     "source_tool_call": "compute_carry_rolldown"
+    },
+    {
+     "label": "Total earned over 6 months",
+     "value": 33.97,
+     "unit": "bp",
+     "source_tool_call": "compute_carry_rolldown"
+    },
+    {
+     "label": "Breakeven yield rise over 6 months",
+     "value": 5.23,
+     "unit": "bp",
+     "source_tool_call": "compute_carry_rolldown"
+    },
+    {
+     "label": "Funding rate (ESTR zero rate at 6M)",
+     "value": 1.869,
+     "unit": "pct",
+     "source_tool_call": "compute_carry_rolldown"
+    }
+   ],
+   "analysis": "- **Annualized:** 67.94bp, made up of 36.73bp carry and 31.21bp roll-down.\n- **Over the 6-month hold:** 33.97bp actually earned.\n- **Breakeven:** a 5.23bp rise in the yield by the horizon wipes this out. Measure your rate view against this figure, not the annualized total.\n- **Funding:** locked for the holding period at 1.869%, the ESTR zero rate at 6M.",
+   "assumptions": [
+    "\"Long the 7Y point\" is read as long duration on the ESTR 7Y zero rate: you gain if the yield falls.",
+    "Funding is locked for the full 6 months at the curve's 6M zero rate. Rolling shorter-term funding would give a different result."
+   ],
+   "caveats": [
+    "Synthetic demo market dated 2026-07-03, not real levels.",
+    "Carry and roll-down assume the curve does not move over the horizon.",
+    "The figures are for a zero-rate curve point, in bp of yield. They are not a EUR P&L on a specific instrument and include no transaction costs."
+   ],
+   "tool_trajectory": [
+    "create_market_session",
+    "compute_carry_rolldown"
+   ]
+  },
+  "cost_usd": 0.0180091,
+  "duration_ms": 8690.20816590637,
+  "steps": [
+   {
+    "tool": "create_market_session",
+    "args": {},
+    "result": {
+     "session_id": "base-4898cfac",
+     "valuation_date": "2026-07-03",
+     "curves_built": [
+      "estr",
+      "euribor6m"
+     ],
+     "cube_nodes_calibrated": 30,
+     "curve_reprice_error_bp": 2.4980018054066022e-12,
+     "cube_fit_error_bp": 1.5612511283791264e-13,
+     "data_warnings": [
+      "synthetic demo market, not real levels"
+     ],
+     "meta": {
+      "compute_ms": 525.8294586092234
+     }
+    },
+    "error": null
+   },
+   {
+    "tool": "compute_carry_rolldown",
+    "args": {
+     "session_id": "base-4898cfac",
+     "curve": "estr",
+     "maturity": "7Y",
+     "horizon_months": 6
+    },
+    "result": {
+     "session_id": "base-4898cfac",
+     "curve": "estr",
+     "maturity": "7Y",
+     "horizon_months": 6,
+     "funding_rate_pct": 1.8692232368482269,
+     "carry_bp": 36.72625589038647,
+     "rolldown_bp": 31.21033232678986,
+     "total_bp": 67.93658821717632,
+     "total_over_horizon_bp": 33.96829410858816,
+     "breakeven_yield_rise_bp": 5.225891401321255,
+     "meta": {
+      "compute_ms": 0.25733327493071556
+     }
+    },
+    "error": null
+   }
+  ]
+ },
+ {
+  "question": "I receive 3.00% fixed on a 10-year EUR 10,000,000 swap against Euribor 6M starting spot. What is it worth, and what do I lose if rates go up 1bp?",
+  "model": "claude-sonnet-5-6",
+  "note": {
+   "title": "10Y receiver at 3.00%, EUR 10mm vs Euribor 6M (synthetic market)",
+   "thesis": "As a 10-year spot-starting swap receiving 3.00% fixed, the trade is worth +EUR 470,106 to you on the synthetic demo market. A 1bp parallel rise in all curve quotes loses you EUR 9,114.",
+   "key_numbers": [
+    {
+     "label": "PV to the fixed receiver",
+     "value": 470106.0,
+     "unit": "eur",
+     "source_tool_call": "price_trade"
+    },
+    {
+     "label": "At-market 10Y fixed rate",
+     "value": 2.47,
+     "unit": "pct",
+     "source_tool_call": "price_trade"
+    },
+    {
+     "label": "Change in PV for +1bp on all curve quotes",
+     "value": -9114.0,
+     "unit": "eur",
+     "source_tool_call": "compute_trade_risk"
+    }
+   ],
+   "analysis": "- **Value:** +EUR 470,106. Your 3.00% fixed is above the at-market rate of 2.47%.\n- **DV01:** -EUR 9,114 for +1bp on all curve quotes, ESTR and Euribor 6M together.\n\nThe swap starts on 2026-07-07 and ends on 2036-07-07. Valuation date is 2026-07-03.",
+   "assumptions": [
+    "\"Rates go up 1bp\" is read as a parallel +1bp on all ESTR and Euribor 6M curve quotes."
+   ],
+   "caveats": [
+    "The market is a synthetic demo set, not real levels. Do not use the PV or DV01 as a current mark; ask for public data if you want real curves.",
+    "The DV01 is a small-move figure. A larger rate move was not priced."
+   ],
+   "tool_trajectory": [
+    "create_market_session",
+    "price_trade",
+    "compute_trade_risk"
+   ]
+  },
+  "cost_usd": 0.0208048,
+  "duration_ms": 12577.110500074923,
+  "steps": [
+   {
+    "tool": "create_market_session",
+    "args": {},
+    "result": {
+     "session_id": "base-a30cd98b",
+     "valuation_date": "2026-07-03",
+     "curves_built": [
+      "estr",
+      "euribor6m"
+     ],
+     "cube_nodes_calibrated": 30,
+     "curve_reprice_error_bp": 2.4980018054066022e-12,
+     "cube_fit_error_bp": 1.5612511283791264e-13,
+     "data_warnings": [
+      "synthetic demo market, not real levels"
+     ],
+     "meta": {
+      "compute_ms": 990.6022078357637
+     }
+    },
+    "error": null
+   },
+   {
+    "tool": "price_trade",
+    "args": {
+     "session_id": "base-a30cd98b",
+     "product": "swap",
+     "maturity": "10Y",
+     "direction": "receive",
+     "fixed_rate_pct": 3.0,
+     "notional_eur": 10000000
+    },
+    "result": {
+     "session_id": "base-a30cd98b",
+     "trade_id": "trd-45337d1e",
+     "product": "swap",
+     "start_date": "2026-07-07",
+     "end_date": "2036-07-07",
+     "notional_eur": 10000000.0,
+     "pv_eur": 470105.5422145114,
+     "pv_bp": 470.10554221451144,
+     "fixed_rate_pct": 3.0,
+     "market_rate_pct": 2.469999999999994,
+     "normal_vol_bp": null,
+     "fair_funding_spread_bp": null,
+     "note_price_pct": null,
+     "coupons": [],
+     "coupons_omitted": 0,
+     "warnings": [
+      "synthetic demo market, not real levels"
+     ],
+     "meta": {
+      "compute_ms": 2.0304997451603413
+     }
+    },
+    "error": null
+   },
+   {
+    "tool": "compute_trade_risk",
+    "args": {
+     "session_id": "base-a30cd98b",
+     "trade_id": "trd-45337d1e"
+    },
+    "result": {
+     "session_id": "base-a30cd98b",
+     "trade_id": "trd-45337d1e",
+     "pv_eur": 470105.5422145114,
+     "dv01_eur": -9114.176549369586,
+     "vega_eur": null,
+     "correlation_eur": null,
+     "dv01_ladder": [],
+     "dv01_other_pillars_eur": null,
+     "vega_ladder": [],
+     "vega_other_nodes_eur": null,
+     "meta": {
+      "compute_ms": 2766.8443750590086
+     }
+    },
+    "error": null
+   }
+  ]
+ }
+]

@@ -10,7 +10,7 @@ from eurates.products import (
     scenario_pv, vega_ladder,
 )
 
-from .common import BLUE, digest, eur, recall, remember
+from .common import BLUE, WEB, digest, eur, recall, remember
 from .market_tab import Session
 from .pricer_tab import Trade
 
@@ -33,7 +33,10 @@ def _years(n: float) -> str:
 
 def _ladders(trade: Trade, session: Session) -> None:
     key = digest(trade.key, session.key)
-    slow = "environ 40 secondes" if not isinstance(trade.product, SwapTrade) else "15 secondes"
+    if isinstance(trade.product, SwapTrade):
+        slow = "environ 30 secondes" if WEB else "15 secondes"
+    else:
+        slow = "1 à 2 minutes" if WEB else "environ 40 secondes"
     if st.button(f"Détail par maturité ({slow})"):
         with st.spinner("Une courbe reconstruite par cotation…"):
             market = session.quotes.market()

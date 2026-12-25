@@ -45,8 +45,13 @@ pip install -e ".[app]"
 streamlit run app/desk_app.py
 ```
 
-Runs locally, in French, with no API key. Four tabs: **Marché** (synthetic or
+Runs locally, in French. Four tabs need no API key: **Marché** (synthetic or
 public curves, editable quotes and vols), **Pricer**, **Risque**, **Scénarios**.
+A fifth, **Assistant**, answers questions in plain words on the market you loaded.
+It is optional: it needs `ANTHROPIC_API_KEY` and an environment where `deskagent` is
+installed (`../deskagent/.venv/bin/streamlit run app/desk_app.py`), and each question
+is a paid API call.
+
 Every price carries a trust level:
 
 - red: synthetic curves, or vols the user has not confirmed;

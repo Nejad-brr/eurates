@@ -1,0 +1,4 @@
+# This computer only: the Assistant tab spends the owner's API credit, and Streamlit would
+# otherwise open the app to everyone on the local network.
+[server]
+address = "localhost"

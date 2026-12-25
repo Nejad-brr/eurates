@@ -1,4 +1,5 @@
 """Desk app: trust levels, quote editing, and a headless run of every tab."""
+import subprocess
 import sys
 from pathlib import Path
 
@@ -164,3 +165,10 @@ def test_unreachable_source_is_reported(app, monkeypatch):
     next(b for b in app.button if b.label == "Dernier jour disponible").click().run()
     assert not app.exception
     assert any("ne répond pas" in e.value for e in app.error)
+
+
+def test_tables_are_not_built_with_the_allocator_that_crashes():
+    """In a fresh process: here pyarrow is already loaded, and the choice made."""
+    code = "import desk_app, pyarrow; print(pyarrow.default_memory_pool().backend_name)"
+    out = subprocess.run([sys.executable, "-c", code], cwd=APP, capture_output=True, text=True)
+    assert out.stdout.strip() == "system", out.stderr[-500:]

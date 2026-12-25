@@ -91,7 +91,7 @@ def _steepener(day: date) -> tuple[object, str]:
     short = b.number_input("Taux court (années)", 1, 29, 2)
     rho = c.number_input("Corrélation", -1.0, 1.0, 0.75, 0.01,
                          help="Corrélation entre les deux taux. Elle ne se trouve dans aucune "
-                              "source gratuite : c'est ton hypothèse.")
+                              "source gratuite : c'est votre hypothèse.")
     trade = make_steepener(day, f"{years}Y", n, leverage=lever, floor=floor / 100, cap=cap / 100,
                            rho=rho, receive_structured=receive, long_tenor=f"{long}Y",
                            short_tenor=f"{short}Y", **common)
@@ -132,7 +132,7 @@ def coupon_table(trade, market: Market) -> pd.DataFrame:
 
 def show_price(trade, market: Market) -> None:
     a, b, c = st.columns(3)
-    a.metric("Valeur pour toi", eur(trade.pv_eur(market)))
+    a.metric("Valeur pour vous", eur(trade.pv_eur(market)))
     if isinstance(trade, SwapTrade):
         b.metric("Taux d'équilibre", f"{number(trade.fair_rate(market) * 100, 4)} %")
     elif isinstance(trade, SwaptionTrade):

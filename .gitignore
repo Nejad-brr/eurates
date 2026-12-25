@@ -1,4 +1,5 @@
 data/private/
+web/dist/
 __pycache__/
 *.pyc
 .pytest_cache/

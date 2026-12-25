@@ -52,6 +52,27 @@ It is optional: it needs `ANTHROPIC_API_KEY` and an environment where `deskagent
 installed (`../deskagent/.venv/bin/streamlit run app/desk_app.py`), and each question
 is a paid API call.
 
+**Mes cotations** (in **Marché**) prices on your own levels: paste tenor and rate from a
+spreadsheet, set the date and the Euribor fixing. Prices stay red until you confirm them.
+
+### Online demo
+
+`web/build.py` packs the app into one static page that runs in the visitor's browser
+(Streamlit on Pyodide, through [stlite](https://github.com/whitphx/stlite)): no install, no
+server, no API key, and typed quotes never leave the browser.
+
+```bash
+python web/build.py
+python -m http.server --directory web/dist 8765 --bind 127.0.0.1
+```
+
+Same engine, same prices. Differences: no public-data download, the Assistant tab replays four
+recorded answers on the synthetic market instead of calling the API, and the per-maturity ladders
+take one to two minutes. The Python runtime comes from `cdn.jsdelivr.net`, which a corporate
+network may block.
+
+### Trust levels
+
 Every price carries a trust level:
 
 - red: synthetic curves, or vols the user has not confirmed;

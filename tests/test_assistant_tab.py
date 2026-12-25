@@ -67,7 +67,7 @@ def test_nothing_is_sent_without_a_click_or_a_question(agent):
     at = open_app()
     assert not agent.calls
     send(at, "   ")
-    assert not agent.calls and "Écris d'abord" in texts(at)
+    assert not agent.calls and "Écrivez d'abord" in texts(at)
 
 
 def test_question_goes_out_once_with_the_market_of_the_app(agent):

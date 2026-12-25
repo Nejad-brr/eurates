@@ -111,9 +111,9 @@ def test_every_product_shows_the_engine_price(app, market):
     for product in ("Swaption", "Swap CMS", "Steepener CMS"):
         app.segmented_control(key="product").set_value(product).run()
         assert not app.exception
-        assert _metric(app, "Valeur pour toi").endswith("€")
+        assert _metric(app, "Valeur pour vous").endswith("€")
     trade = make_steepener(DAY, "10Y", N, leverage=4.0, floor=0.0, cap=0.06, rho=0.75)
-    assert _metric(app, "Valeur pour toi") == eur(trade.pv_eur(market))
+    assert _metric(app, "Valeur pour vous") == eur(trade.pv_eur(market))
 
 
 def test_risk_is_dropped_when_the_trade_changes(app):

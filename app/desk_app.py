@@ -16,6 +16,7 @@ for folder in (Path(__file__).resolve().parent, Path(__file__).resolve().parents
 import streamlit as st
 
 from desk.assistant_tab import assistant_tab
+from desk import common
 from desk.common import ENGINE_ERRORS, digest, explain
 from desk.market_tab import market_tab
 from desk.pricer_tab import Trade, show_price, show_quality, trade_form
@@ -37,9 +38,28 @@ def pricer(session) -> Trade | None:
     return Trade(product, label, digest(product))
 
 
+def welcome() -> None:
+    """Online demo only: the visitor has never seen the app and has no README at hand."""
+    st.caption("Démonstration : swaps, swaptions, CMS et steepeners CMS, en multi-courbe et SABR. "
+               "Tout se calcule dans votre navigateur : les cotations que vous saisissez ne "
+               "quittent pas ce poste. Prix indicatifs, sur un marché synthétique par défaut.")
+    with st.expander("Par où commencer"):
+        st.markdown(
+            "1. **Pricer** : choisissez *Steepener CMS*. Le prix, le détail des coupons et les "
+            "raisons de s'en méfier s'affichent aussitôt.\n"
+            "2. **Risque**, puis **Scénarios** : DV01, vega, corrélation, et un P&L expliqué.\n"
+            "3. **Marché** : choisissez *Mes cotations* et collez vos niveaux pour comparer "
+            "avec votre pricer.\n"
+            "4. **Assistant** : des questions de desk, et les réponses enregistrées de l'agent.\n\n"
+            "Code, tests et note technique : [eurates](https://github.com/Nejad-brr/eurates) "
+            "(moteur) et [deskagent](https://github.com/Nejad-brr/deskagent) (agent).")
+
+
 def main() -> None:
     st.set_page_config(page_title="eurates desk", page_icon="📈", layout="wide")
     st.title("Pricer de taux euro")
+    if common.WEB:
+        welcome()
     tabs = st.tabs(["Marché", "Pricer", "Risque", "Scénarios", "Assistant"])
     with tabs[0]:
         try:
@@ -50,7 +70,7 @@ def main() -> None:
     trade = None
     with tabs[1]:
         if session is None:
-            st.info("Charge d'abord un marché dans l'onglet Marché.")
+            st.info("Chargez d'abord un marché dans l'onglet Marché.")
         else:
             st.caption(f"Marché utilisé : {session.label}")
             trade = pricer(session)
@@ -65,7 +85,7 @@ def main() -> None:
                 st.error(explain(exc))
     with tabs[4]:
         if session is None:
-            st.info("Charge d'abord un marché dans l'onglet Marché.")
+            st.info("Chargez d'abord un marché dans l'onglet Marché.")
         else:
             try:
                 assistant_tab(session)

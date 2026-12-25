@@ -11,9 +11,11 @@ from pathlib import Path
 import pandas as pd
 import streamlit as st
 
+from . import common
 from .common import eur, number
 from .market_tab import CACHE, Session
 from .quality import DataOrigin
+from .recorded import load_recorded
 
 TRACES = CACHE / "assistant"
 EXAMPLES = (
@@ -27,7 +29,10 @@ UNITS = {"pct": " %", "bp": " bp", "ratio": "", "eur": " €"}
 
 def data_limits(origin: DataOrigin) -> list[str]:
     """The weaknesses of the loaded market, in English: this is read by the model."""
-    if origin.synthetic_curves:
+    if origin.typed_curves:
+        found = ["curve quotes typed in by the user"
+                 + (", not confirmed as market levels" if origin.synthetic_curves else "")]
+    elif origin.synthetic_curves:
         found = ["synthetic demo curves, not real levels"]
     else:
         found = ["curves are indicative: medians of publicly reported trades"]
@@ -50,11 +55,11 @@ def plain(text: str) -> str:
 def explain_error(error: str) -> str:
     low = error.lower()
     if "credit balance" in low:
-        return "Ton compte Anthropic n'a plus de crédit. Recharge-le dans la Console, puis réessaie."
+        return "Le compte Anthropic n'a plus de crédit. Rechargez-le dans la Console, puis réessayez."
     if "401" in low or "authentication" in low:
-        return "La clé API est refusée. Vérifie ANTHROPIC_API_KEY, puis relance l'application."
+        return "La clé API est refusée. Vérifiez ANTHROPIC_API_KEY, puis relancez l'application."
     if "connection" in low or "timed out" in low:
-        return "Impossible de joindre l'API. Vérifie ta connexion, puis réessaie."
+        return "Impossible de joindre l'API. Vérifiez la connexion, puis réessayez."
     return f"L'assistant n'a pas pu répondre : {error}"
 
 
@@ -106,22 +111,38 @@ def _show(entry: dict, current_key: str) -> None:
                    f"coût estimé {number(result.cost_usd, 3)} \\$")
 
 
+def _show_recorded() -> None:
+    entries = load_recorded()
+    st.markdown("**Réponses enregistrées**")
+    st.caption("Réponses réelles de l'agent, en anglais et non retouchées, sur le marché "
+               "synthétique : vos cotations n'y changent rien. L'agent ne calcule rien lui-même, "
+               "chaque chiffre calculé vient du moteur : voir « Calculs effectués ».")
+    question = st.selectbox("Question", [e["question"] for e in entries], key="recorded")
+    entry = next(e for e in entries if e["question"] == question)
+    _show(entry, entry["key"])
+
+
 def assistant_tab(session: Session) -> None:
+    if common.WEB:   # no key can be kept secret in a public page: nothing is sent from there
+        _show_recorded()
+        return
     try:
         from deskagent import assistant
     except ImportError:
-        st.info("L'assistant n'est pas installé dans cet environnement. Lance l'application avec "
+        st.info("L'assistant n'est pas installé dans cet environnement. Lancez l'application avec "
                 "l'environnement Python de deskagent (voir le README).")
+        _show_recorded()
         return
     if not assistant.has_api_key():
-        st.info("Il manque la clé API. Dans le terminal, définis ANTHROPIC_API_KEY, puis relance "
-                "l'application. Ne la colle jamais ici.")
+        st.info("Il manque la clé API. Dans le terminal, définissez ANTHROPIC_API_KEY, puis relancez "
+                "l'application. Ne la collez jamais ici.")
+        _show_recorded()
         return
 
-    st.caption(f"Marché utilisé : {session.label}, avec tes corrections de l'onglet Marché. "
-               "Ta question et les résultats des calculs sont envoyés à l'API d'Anthropic.")
+    st.caption(f"Marché utilisé : {session.label}, avec vos corrections de l'onglet Marché. "
+               "Votre question et les résultats des calculs sont envoyés à l'API d'Anthropic.")
     with st.form("assistant", border=False):
-        question = st.text_area("Ta question", key="assistant_question", max_chars=2000,
+        question = st.text_area("Votre question", key="assistant_question", max_chars=2000,
                                 placeholder=EXAMPLES[0])
         sent = st.form_submit_button("Demander", type="primary")
     st.caption("Chaque question est payante et indépendante : l'assistant ne se souvient pas des "
@@ -132,13 +153,13 @@ def assistant_tab(session: Session) -> None:
 
     history = st.session_state.setdefault("assistant_history", [])
     if sent and question.strip():
-        with st.spinner("L'assistant calcule, compte entre 10 secondes et une minute…"):
+        with st.spinner("L'assistant calcule, comptez entre 10 secondes et une minute…"):
             answer = assistant.ask(question.strip(), session.quotes, data_limits(session.origin),
                                    Path(TRACES))
         history.insert(0, {"question": question.strip(), "answer": answer, "key": session.key,
                            "label": session.label})
     elif sent:
-        st.warning("Écris d'abord une question.")
+        st.warning("Écrivez d'abord une question.")
     if history:
         total = sum(e["answer"].result.cost_usd for e in history)
         st.markdown(f"**Réponses** · coût estimé depuis l'ouverture : {number(total, 3)} \\$")
